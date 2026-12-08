@@ -1,0 +1,13 @@
+# 客戶端熱詞檔案
+# 使用音素 RAG 比對，支援中英文混合
+# 井號開頭的行為註解，會被忽略
+# 每行一個熱詞，可以用 | 分隔多個常見誤辨別名
+
+CapsWriter | Caps Rider
+Paraformer | performer
+SenseVoice-Small
+Fun-ASR-Nano
+Qwen3-ASR
+Claude
+config_client.py
+config_server.py
