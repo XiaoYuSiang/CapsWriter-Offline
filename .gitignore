@@ -1,0 +1,19 @@
+# Build artifacts
+bin/
+obj/
+dist/
+_build_tmp/
+*.user
+*.suo
+*.pdb
+
+# Python & logs
+__pycache__/
+*.py[cod]
+*.log
+logs/
+
+# User data
+20[0-9][0-9]/
+*.wav
+*.mp3
