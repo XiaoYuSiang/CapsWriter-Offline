@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <LangVersion>7.3</LangVersion>
+    <AssemblyName>CapsWriterTW-Setup</AssemblyName>
+    <RootNamespace>CapsWriterTW.Setup</RootNamespace>
+    <ApplicationIcon>..\..\overlay\assets\icon.ico</ApplicationIcon>
+    <ApplicationManifest>..\Shared\app.manifest</ApplicationManifest>
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
+    <Deterministic>true</Deterministic>
+    <PathMap>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)\..\..'))=/src</PathMap>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies.net48" Version="1.0.3" PrivateAssets="all" />
+    <Reference Include="Microsoft.CSharp" />
+    <Reference Include="System.Drawing" />
+    <Reference Include="System.IO.Compression" />
+    <Reference Include="System.IO.Compression.FileSystem" />
+    <Reference Include="System.Management" />
+    <Reference Include="System.Net.Http" />
+    <Reference Include="System.Windows.Forms" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\Shared\*.cs" Link="Shared\%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\..\_build_tmp\CapsWriterTW.exe" LogicalName="CapsWriterTW.exe" />
+    <EmbeddedResource Include="..\..\_build_tmp\tw_overlay.zip" LogicalName="tw_overlay.zip" />
+    <EmbeddedResource Include="..\..\overlay\assets\icon.ico" LogicalName="icon.ico" />
+  </ItemGroup>
+</Project>

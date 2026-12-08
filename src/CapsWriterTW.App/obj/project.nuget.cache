@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "dgSpecHash": "9q56A6/L2hQMotXqkqSEuEb6oWrGrBPHmMUNtCC2SsJp4aIOBd9favgDYMb/qCVrPS7Dh4n2NanqdDDl19ZHrA==",
+  "success": true,
+  "projectFilePath": "K:\\PCAutoControl\\CapsWriter-TW-Release\\src\\CapsWriterTW.App\\CapsWriterTW.App.csproj",
+  "expectedPackageFiles": [
+    "C:\\Users\\User\\.nuget\\packages\\microsoft.netframework.referenceassemblies\\1.0.3\\microsoft.netframework.referenceassemblies.1.0.3.nupkg.sha512",
+    "C:\\Users\\User\\.nuget\\packages\\microsoft.netframework.referenceassemblies.net48\\1.0.3\\microsoft.netframework.referenceassemblies.net48.1.0.3.nupkg.sha512"
+  ],
+  "logs": []
+}

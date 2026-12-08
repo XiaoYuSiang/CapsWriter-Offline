@@ -1,0 +1,14 @@
+K:\PCAutoControl\CapsWriter-TW-Release\src\CapsWriterTW.App\obj\Release\net48\CapsWriterTW.App.csproj.AssemblyReference.cache
+K:\PCAutoControl\CapsWriter-TW-Release\src\CapsWriterTW.App\obj\Release\net48\MainWindow.baml
+K:\PCAutoControl\CapsWriter-TW-Release\src\CapsWriterTW.App\obj\Release\net48\App.baml
+K:\PCAutoControl\CapsWriter-TW-Release\src\CapsWriterTW.App\obj\Release\net48\MainWindow.g.cs
+K:\PCAutoControl\CapsWriter-TW-Release\src\CapsWriterTW.App\obj\Release\net48\App.g.cs
+K:\PCAutoControl\CapsWriter-TW-Release\src\CapsWriterTW.App\obj\Release\net48\CapsWriterTW_MarkupCompile.cache
+K:\PCAutoControl\CapsWriter-TW-Release\src\CapsWriterTW.App\obj\Release\net48\CapsWriterTW.g.resources
+K:\PCAutoControl\CapsWriter-TW-Release\src\CapsWriterTW.App\obj\Release\net48\CapsWriterTW.App.GeneratedMSBuildEditorConfig.editorconfig
+K:\PCAutoControl\CapsWriter-TW-Release\src\CapsWriterTW.App\obj\Release\net48\CapsWriterTW.App.AssemblyInfoInputs.cache
+K:\PCAutoControl\CapsWriter-TW-Release\src\CapsWriterTW.App\obj\Release\net48\CapsWriterTW.App.AssemblyInfo.cs
+K:\PCAutoControl\CapsWriter-TW-Release\src\CapsWriterTW.App\obj\Release\net48\CapsWriterTW.App.csproj.CoreCompileInputs.cache
+K:\PCAutoControl\CapsWriter-TW-Release\src\CapsWriterTW.App\bin\Release\net48\CapsWriterTW.exe.config
+K:\PCAutoControl\CapsWriter-TW-Release\src\CapsWriterTW.App\bin\Release\net48\CapsWriterTW.exe
+K:\PCAutoControl\CapsWriter-TW-Release\src\CapsWriterTW.App\obj\Release\net48\CapsWriterTW.exe

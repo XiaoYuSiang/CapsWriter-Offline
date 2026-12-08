@@ -1,0 +1,74 @@
+{
+  "format": 1,
+  "restore": {
+    "K:\\PCAutoControl\\CapsWriter-TW-Release\\src\\CapsWriterTW.App\\CapsWriterTW.App.csproj": {}
+  },
+  "projects": {
+    "K:\\PCAutoControl\\CapsWriter-TW-Release\\src\\CapsWriterTW.App\\CapsWriterTW.App.csproj": {
+      "version": "1.0.0",
+      "restore": {
+        "projectUniqueName": "K:\\PCAutoControl\\CapsWriter-TW-Release\\src\\CapsWriterTW.App\\CapsWriterTW.App.csproj",
+        "projectName": "CapsWriterTW",
+        "projectPath": "K:\\PCAutoControl\\CapsWriter-TW-Release\\src\\CapsWriterTW.App\\CapsWriterTW.App.csproj",
+        "packagesPath": "C:\\Users\\User\\.nuget\\packages\\",
+        "outputPath": "K:\\PCAutoControl\\CapsWriter-TW-Release\\src\\CapsWriterTW.App\\obj\\",
+        "projectStyle": "PackageReference",
+        "fallbackFolders": [
+          "C:\\Program Files (x86)\\Microsoft Visual Studio\\Shared\\NuGetPackages"
+        ],
+        "configFilePaths": [
+          "C:\\Users\\User\\AppData\\Roaming\\NuGet\\NuGet.Config",
+          "C:\\Program Files (x86)\\NuGet\\Config\\Microsoft.VisualStudio.FallbackLocation.config",
+          "C:\\Program Files (x86)\\NuGet\\Config\\Microsoft.VisualStudio.Offline.config"
+        ],
+        "originalTargetFrameworks": [
+          "net48"
+        ],
+        "sources": {
+          "C:\\Program Files (x86)\\Microsoft SDKs\\NuGetPackages\\": {},
+          "https://api.nuget.org/v3/index.json": {}
+        },
+        "frameworks": {
+          "net48": {
+            "targetAlias": "net48",
+            "projectReferences": {}
+          }
+        },
+        "warningProperties": {
+          "warnAsError": [
+            "NU1605"
+          ]
+        },
+        "restoreAuditProperties": {
+          "enableAudit": "true",
+          "auditLevel": "low",
+          "auditMode": "direct"
+        }
+      },
+      "frameworks": {
+        "net48": {
+          "targetAlias": "net48",
+          "dependencies": {
+            "Microsoft.NETFramework.ReferenceAssemblies": {
+              "suppressParent": "All",
+              "target": "Package",
+              "version": "[1.0.3, )",
+              "autoReferenced": true
+            },
+            "Microsoft.NETFramework.ReferenceAssemblies.net48": {
+              "suppressParent": "All",
+              "target": "Package",
+              "version": "[1.0.3, )"
+            }
+          },
+          "runtimeIdentifierGraphPath": "C:\\Program Files\\dotnet\\sdk\\8.0.204\\RuntimeIdentifierGraph.json"
+        }
+      },
+      "runtimes": {
+        "win7-x86": {
+          "#import": []
+        }
+      }
+    }
+  }
+}
