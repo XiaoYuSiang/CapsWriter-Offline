@@ -107,24 +107,35 @@ namespace CapsWriterTW.App
         {
             if (_isTransitioning) return;
 
+            int port = _settings != null ? _settings.Port : 16156;
             bool srv = ProcessController.IsServerRunning(_installDir);
             bool cli = ProcessController.IsClientRunning(_installDir);
-            bool listening = srv && PortHelper.IsPortListening("127.0.0.1", _settings != null ? _settings.Port : 16016, 150);
+            bool listening = srv && PortHelper.IsPortListening("127.0.0.1", port);
+            bool established = listening && cli && PortHelper.HasEstablishedLoopbackConnection(port);
 
-            if (srv && cli && listening)
+            if (srv && cli && established)
             {
                 StatusDot.Fill = new SolidColorBrush(Color.FromRgb(16, 185, 129));
-                StatusTitleText.Text = "語音輸入運行中";
-                StatusSubText.Text = string.Format("監聽本機 127.0.0.1:{0} · 長按 CapsLock 或滑鼠側鍵 X2 說話即可輸入。", _settings.Port);
+                StatusTitleText.Text = "語音輸入運行中（已就緒）";
+                StatusSubText.Text = string.Format("已連線 127.0.0.1:{0} · 現在即可長按 CapsLock 或滑鼠側鍵 X2 說話。", port);
                 ToggleServiceBtn.Content = "停止服務（釋放顯存）";
                 ToggleServiceBtn.Background = new SolidColorBrush(Color.FromRgb(220, 38, 38));
+                if (_tray != null) _tray.SetRunningState(true);
+            }
+            else if (srv && listening)
+            {
+                StatusDot.Fill = new SolidColorBrush(Color.FromRgb(245, 158, 11));
+                StatusTitleText.Text = "正在連線麥克風與快捷鍵...";
+                StatusSubText.Text = "模型已就緒，正在等待客戶端完成初始化與連線，請稍候。";
+                ToggleServiceBtn.Content = "停止服務";
+                ToggleServiceBtn.Background = new SolidColorBrush(Color.FromRgb(217, 119, 6));
                 if (_tray != null) _tray.SetRunningState(true);
             }
             else if (srv)
             {
                 StatusDot.Fill = new SolidColorBrush(Color.FromRgb(245, 158, 11));
                 StatusTitleText.Text = "模型載入中...";
-                StatusSubText.Text = "服務端正在初始化語音模型，請稍候。";
+                StatusSubText.Text = "服務端正在初始化語音模型並同步載入客戶端，請稍候。";
                 ToggleServiceBtn.Content = "停止服務";
                 ToggleServiceBtn.Background = new SolidColorBrush(Color.FromRgb(217, 119, 6));
                 if (_tray != null) _tray.SetRunningState(true);
@@ -133,7 +144,7 @@ namespace CapsWriterTW.App
             {
                 StatusDot.Fill = new SolidColorBrush(Color.FromRgb(148, 163, 184));
                 StatusTitleText.Text = "語音服務已停止";
-                StatusSubText.Text = "點擊右側「啟動語音輸入」，啟動後長按 CapsLock 或滑鼠側鍵 X2 說話即可打字。";
+                StatusSubText.Text = "點擊右側「啟動語音輸入」，亮起綠燈後即可長按 CapsLock 或滑鼠側鍵 X2 說話。";
                 ToggleServiceBtn.Content = "啟動語音輸入";
                 ToggleServiceBtn.Background = new SolidColorBrush(Color.FromRgb(37, 99, 235));
                 if (_tray != null) _tray.SetRunningState(false);
@@ -189,7 +200,7 @@ namespace CapsWriterTW.App
             }
         }
 
-        private void ApplyPrefsBtn_Click(object sender, RoutedEventArgs e)
+        private async void ApplyPrefsBtn_Click(object sender, RoutedEventArgs e)
         {
             var item = OutputLocaleCombo.SelectedItem as ComboBoxItem;
             string tag = (item != null ? item.Tag as string : null) ?? "zh-tw";
@@ -212,8 +223,25 @@ namespace CapsWriterTW.App
 
             if (ProcessController.IsClientRunning(_installDir))
             {
-                ProcessController.StartClientOnly(_installDir, HideConsoleCheckBox.IsChecked == true);
-                MessageBox.Show("設定已儲存，並已自動重啟客戶端使其生效！", "套用完成", MessageBoxButton.OK, MessageBoxImage.Information);
+                ApplyPrefsBtn.IsEnabled = false;
+                try
+                {
+                    await ProcessController.StartClientAndWaitReadyAsync(
+                        _installDir,
+                        _settings.Port,
+                        HideConsoleCheckBox.IsChecked == true,
+                        CancellationToken.None);
+                    RefreshRunningStatus();
+                    MessageBox.Show("設定已儲存，客戶端已完成重啟並就緒！", "套用完成", MessageBoxButton.OK, MessageBoxImage.Information);
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show("設定已儲存，但重啟客戶端時發生錯誤：\n" + ex.Message, "提示", MessageBoxButton.OK, MessageBoxImage.Warning);
+                }
+                finally
+                {
+                    ApplyPrefsBtn.IsEnabled = true;
+                }
             }
             else
             {

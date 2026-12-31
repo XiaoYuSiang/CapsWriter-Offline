@@ -1,13 +1,14 @@
 using System;
 using System.Collections.Generic;
 using System.Net;
+using System.Net.NetworkInformation;
 using System.Net.Sockets;
 
 namespace CapsWriterTW.Shared
 {
     public static class PortHelper
     {
-        private static readonly int[] PreferredPorts = { 16016, 16017, 26016, 28016, 36016, 6016 };
+        private static readonly int[] PreferredPorts = { 16156, 16158, 16159, 26016, 28016, 36016 };
 
         public static bool IsLoopbackPortAvailable(int port)
         {
@@ -50,21 +51,41 @@ namespace CapsWriterTW.Shared
                     return p;
             }
 
-            return 16016;
+            return 16156;
         }
 
         public static bool IsPortListening(string host, int port, int timeoutMs = 300)
         {
             try
             {
-                using (var client = new TcpClient())
+                var listeners = IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners();
+                foreach (var ep in listeners)
                 {
-                    var result = client.BeginConnect(host, port, null, null);
-                    bool success = result.AsyncWaitHandle.WaitOne(TimeSpan.FromMilliseconds(timeoutMs));
-                    if (!success) return false;
-                    client.EndConnect(result);
-                    return true;
+                    if (ep.Port == port && (ep.Address.Equals(IPAddress.Loopback) || ep.Address.Equals(IPAddress.Any)))
+                        return true;
                 }
+                return false;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        public static bool HasEstablishedLoopbackConnection(int port)
+        {
+            try
+            {
+                var connections = IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpConnections();
+                foreach (var conn in connections)
+                {
+                    if (conn.State != TcpState.Established) continue;
+                    if (!conn.LocalEndPoint.Address.Equals(IPAddress.Loopback) || !conn.RemoteEndPoint.Address.Equals(IPAddress.Loopback))
+                        continue;
+                    if (conn.LocalEndPoint.Port == port || conn.RemoteEndPoint.Port == port)
+                        return true;
+                }
+                return false;
             }
             catch
             {

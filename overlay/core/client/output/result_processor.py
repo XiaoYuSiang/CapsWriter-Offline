@@ -158,11 +158,13 @@ class ResultProcessor:
     
     async def start(self) -> None:
         """开启工作循环（含自动重联）"""
+        ever_connected = False
         while not self._exit_event.is_set():
-            # 1. 尝试连接，失败则重试
+            # 1. 尝试连接，失败则重试（首次启动阶段快速重试，缩短并行启动握手延迟）
             if not await self.ws.connect():
-                await asyncio.sleep(2)
+                await asyncio.sleep(0.3 if not ever_connected else 1.5)
                 continue
+            ever_connected = True
 
             # 2. 消息接收循环
             while not self._exit_event.is_set():

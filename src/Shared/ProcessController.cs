@@ -39,7 +39,7 @@ namespace CapsWriterTW.Shared
             if (!File.Exists(serverExe) || !File.Exists(clientExe))
                 throw new FileNotFoundException("安裝目錄缺少 start_server.exe 或 start_client.exe。");
 
-            if (onStatus != null) onStatus("正在啟動背景推理服務並載入模型...");
+            if (onStatus != null) onStatus("正在載入語音模型並同步初始化客戶端...");
 
             var srvPsi = new ProcessStartInfo
             {
@@ -50,25 +50,60 @@ namespace CapsWriterTW.Shared
             };
             Process.Start(srvPsi);
 
-            bool listening = false;
-            for (int i = 0; i < 45; i++)
+            var cliPsi = new ProcessStartInfo
+            {
+                FileName = clientExe,
+                WorkingDirectory = installDir,
+                UseShellExecute = true,
+                WindowStyle = hideConsole ? ProcessWindowStyle.Hidden : ProcessWindowStyle.Minimized
+            };
+            Process.Start(cliPsi);
+
+            var sw = Stopwatch.StartNew();
+            bool listeningNotified = false;
+            while (sw.Elapsed.TotalSeconds < 60)
             {
                 ct.ThrowIfCancellationRequested();
-                if (PortHelper.IsPortListening("127.0.0.1", port, 350))
+
+                bool listening = PortHelper.IsPortListening("127.0.0.1", port);
+                bool established = listening && PortHelper.HasEstablishedLoopbackConnection(port);
+
+                if (established)
+                    return;
+
+                if (listening && !listeningNotified)
                 {
-                    listening = true;
-                    break;
+                    listeningNotified = true;
+                    if (onStatus != null) onStatus("模型已就緒，正在等待麥克風與快捷鍵完成連線...");
                 }
-                if (i > 2 && !IsServerRunning(installDir))
+
+                if (sw.Elapsed.TotalSeconds > 3 && !IsServerRunning(installDir))
                     throw new InvalidOperationException("服務端啟動失敗，請點擊「開啟日誌」檢查 logs\\server_latest.log。");
-                await Task.Delay(800, ct);
+
+                if (sw.Elapsed.TotalSeconds > 6 && !IsClientRunning(installDir))
+                    throw new InvalidOperationException("客戶端啟動失敗，請點擊「開啟日誌」檢查 logs\\client_latest.log。");
+
+                await Task.Delay(300, ct);
             }
 
-            if (!listening)
+            if (!PortHelper.IsPortListening("127.0.0.1", port))
                 throw new TimeoutException("等待服務端載入模型逾時，請檢查 logs\\server_latest.log。");
+            throw new TimeoutException("服務端已就緒，但等待客戶端建立連線逾時，請檢查 logs\\client_latest.log。");
+        }
 
-            if (onStatus != null) onStatus("模型就緒，正在啟動麥克風客戶端...");
+        public static async Task StartClientAndWaitReadyAsync(string installDir, int port, bool hideConsole, CancellationToken ct)
+        {
             StartClientOnly(installDir, hideConsole);
+            var sw = Stopwatch.StartNew();
+            while (sw.Elapsed.TotalSeconds < 30)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (PortHelper.IsPortListening("127.0.0.1", port) && PortHelper.HasEstablishedLoopbackConnection(port))
+                    return;
+                if (sw.Elapsed.TotalSeconds > 6 && !IsClientRunning(installDir))
+                    throw new InvalidOperationException("客戶端重啟失敗，請檢查 logs\\client_latest.log。");
+                await Task.Delay(300, ct);
+            }
         }
 
         public static void StartClientOnly(string installDir, bool hideConsole)

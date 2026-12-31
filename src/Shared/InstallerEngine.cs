@@ -110,7 +110,7 @@ namespace CapsWriterTW.Shared
 
                 // 6. Pick free loopback port & write config
                 progress.Report(new InstallProgress { Stage = "正在寫入最佳化運算環境設定...", Percent = 95, Detail = options.Recommendation.SummaryBadge });
-                int port = PortHelper.FindAvailablePort(16016);
+                int port = PortHelper.FindAvailablePort(16156);
                 ConfigManager.ApplyInstallConfig(
                     installDir,
                     options.Recommendation,
@@ -410,16 +410,17 @@ namespace CapsWriterTW.Shared
                 "taskkill /IM start_client.exe /F /T >nul 2>&1\r\n" +
                 "taskkill /IM start_server.exe /F /T >nul 2>&1\r\n" +
                 "start \"CapsWriter-Server\" \"%~dp0start_server.exe\"\r\n" +
+                "start \"CapsWriter-Client\" \"%~dp0start_client.exe\"\r\n" +
                 "set /a WAIT_COUNT=0\r\n" +
                 ":WAIT_LOOP\r\n" +
-                string.Format("netstat -ano | findstr \"127.0.0.1:{0}\" | findstr \"LISTENING\" >nul 2>&1\r\n", port) +
-                "if %errorlevel%==0 goto SERVER_READY\r\n" +
+                string.Format("netstat -ano | findstr \"127.0.0.1:{0}\" | findstr \"ESTABLISHED\" >nul 2>&1\r\n", port) +
+                "if %errorlevel%==0 goto READY\r\n" +
                 "set /a WAIT_COUNT+=1\r\n" +
-                "if %WAIT_COUNT% GEQ 35 goto SERVER_READY\r\n" +
+                "if %WAIT_COUNT% GEQ 50 goto READY\r\n" +
                 "ping -n 2 127.0.0.1 >nul\r\n" +
                 "goto WAIT_LOOP\r\n" +
-                ":SERVER_READY\r\n" +
-                "start \"CapsWriter-Client\" \"%~dp0start_client.exe\"\r\n";
+                ":READY\r\n" +
+                "echo [CapsWriter] Ready!\r\n";
 
             string stopBat =
                 "@echo off\r\n" +

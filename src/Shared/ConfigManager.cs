@@ -21,7 +21,7 @@ namespace CapsWriterTW.Shared
             ModelType = "qwen_asr";
             OnnxProvider = "DML";
             LlmUseGpu = true;
-            Port = 16016;
+            Port = 16156;
             TraditionalConvert = true;
             TraditionalLocale = "zh-tw";
             PasteMode = true;
@@ -43,7 +43,7 @@ namespace CapsWriterTW.Shared
             {
                 string s = File.ReadAllText(serverCfg, Utf8NoBom);
                 snap.ModelType = ReadQuoted(s, @"model_type\s*=\s*'([^']+)'", "qwen_asr");
-                snap.Port = ReadInt(s, @"port\s*=\s*'?(\d+)'?", 16016);
+                snap.Port = ReadInt(s, @"port\s*=\s*'?(\d+)'?", 16156);
 
                 string sectionPattern = GetServerSectionClass(snap.ModelType);
                 string sectionText = ExtractClassBlock(s, sectionPattern);
