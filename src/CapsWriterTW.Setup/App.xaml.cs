@@ -59,7 +59,7 @@ namespace CapsWriterTW.Setup
                 bool noShortcut = args.Any(a => string.Equals(a, "--no-shortcut", StringComparison.OrdinalIgnoreCase));
 
                 var hw = HardwareDetector.Detect();
-                var rec = ModelCatalog.ApplyOverride(hw, modelOverride, AccelOverrideMode.Auto);
+                var rec = ModelCatalog.ApplyOverride(hw, modelOverride, ComputeDeviceMode.Auto);
 
                 var opts = new InstallOptions
                 {

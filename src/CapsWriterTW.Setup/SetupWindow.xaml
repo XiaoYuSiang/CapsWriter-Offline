@@ -112,12 +112,8 @@
                                 <ComboBox x:Name="ModelCombo" FontSize="12.5" Padding="6,5" SelectionChanged="ModelOrAccel_Changed"/>
                             </StackPanel>
                             <StackPanel Grid.Column="2">
-                                <TextBlock Text="運算加速模式" FontSize="12" Foreground="#475569" Margin="0,0,0,4"/>
-                                <ComboBox x:Name="AccelCombo" FontSize="12.5" Padding="6,5" SelectionChanged="ModelOrAccel_Changed">
-                                    <ComboBoxItem Content="自動推薦（最佳相容）" Tag="Auto"/>
-                                    <ComboBoxItem Content="強制 GPU 加速 (DML/Vulkan)" Tag="ForceGpu"/>
-                                    <ComboBoxItem Content="強制純 CPU 模式" Tag="ForceCpu"/>
-                                </ComboBox>
+                                <TextBlock Text="運算裝置（可稍後於面板切換）" FontSize="12" Foreground="#475569" Margin="0,0,0,4"/>
+                                <ComboBox x:Name="AccelCombo" FontSize="12.5" Padding="6,5" SelectionChanged="ModelOrAccel_Changed"/>
                             </StackPanel>
                         </Grid>
                     </StackPanel>

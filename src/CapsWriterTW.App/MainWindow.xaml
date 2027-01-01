@@ -88,7 +88,7 @@
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <Ellipse x:Name="StatusDot" Width="12" Height="12" Fill="#94A3B8" Margin="0,0,8,0"/>
                         <TextBlock x:Name="StatusTitleText" Text="語音服務已停止" FontSize="17" FontWeight="Bold" Foreground="#0F172A"/>
-                        <Border Background="#EFF6FF" BorderBrush="#BFDBFE" BorderThickness="1" CornerRadius="5" Padding="8,2" Margin="10,0,0,0" VerticalAlignment="Center">
+                        <Border x:Name="EngineBadgeBorder" Background="#EFF6FF" BorderBrush="#BFDBFE" BorderThickness="1" CornerRadius="5" Padding="8,2" Margin="10,0,0,0" VerticalAlignment="Center">
                             <TextBlock x:Name="EngineBadgeText" Text="Qwen3-ASR · GPU" FontSize="11.5" Foreground="#1D4ED8" FontWeight="SemiBold"/>
                         </Border>
                     </StackPanel>
@@ -195,6 +195,38 @@
                                     <CheckBox x:Name="PasteModeCheckBox" Content="使用剪貼簿安全貼上（避免 Discord 等軟體標點後吞字）" FontSize="12.5" Foreground="#334155" Margin="0,0,20,0"/>
                                     <CheckBox x:Name="SaveAudioCheckBox" Content="保留錄音檔與文字日記" FontSize="12.5" Foreground="#334155"/>
                                 </StackPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- 運算裝置與顯存控制卡片 -->
+                        <Border Style="{StaticResource CardStyle}" Margin="0,0,0,12">
+                            <StackPanel>
+                                <DockPanel Margin="0,0,0,10">
+                                    <TextBlock Text="運算裝置與顯存控制" FontSize="14" FontWeight="Bold" Foreground="#0F172A" DockPanel.Dock="Left" VerticalAlignment="Center"/>
+                                    <Button x:Name="ApplyComputeDeviceBtn" Content="套用運算裝置" Style="{StaticResource PrimaryBtn}" Padding="14,6" FontSize="12.5" DockPanel.Dock="Right" HorizontalAlignment="Right" Click="ApplyComputeDeviceBtn_Click"/>
+                                </DockPanel>
+
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="8"/>
+                                        <RowDefinition Height="Auto"/>
+                                    </Grid.RowDefinitions>
+
+                                    <TextBlock Grid.Row="0" Grid.Column="0" Text="推論運算裝置：" VerticalAlignment="Center" FontSize="13" Foreground="#334155" Margin="0,0,10,0"/>
+                                    <ComboBox x:Name="ComputeDeviceCombo" Grid.Row="0" Grid.Column="1" FontSize="12.5" Padding="6,5" SelectionChanged="ComputeDeviceCombo_SelectionChanged"/>
+
+                                    <TextBlock Grid.Row="2" Grid.Column="0" Text="CPU 執行緒上限：" VerticalAlignment="Center" FontSize="13" Foreground="#334155" Margin="0,0,10,0"/>
+                                    <ComboBox x:Name="CpuThreadsCombo" Grid.Row="2" Grid.Column="1" FontSize="12.5" Padding="6,5" HorizontalAlignment="Left" Width="280"/>
+                                </Grid>
+
+                                <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="6" Padding="10,7" Margin="0,10,0,0">
+                                    <TextBlock x:Name="ComputeDeviceHintText" Text="正在偵測本機運算裝置..." FontSize="12" Foreground="#475569" TextWrapping="Wrap" LineHeight="18"/>
+                                </Border>
                             </StackPanel>
                         </Border>
 

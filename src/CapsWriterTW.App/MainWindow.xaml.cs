@@ -25,6 +25,18 @@ namespace CapsWriterTW.App
         public bool ActionEnabled { get; set; }
     }
 
+    public sealed class ComputeDeviceOption
+    {
+        public ComputeDeviceMode Mode { get; set; }
+        public GpuInfo Gpu { get; set; }
+        public string Label { get; set; }
+
+        public override string ToString()
+        {
+            return Label;
+        }
+    }
+
     public partial class MainWindow : Window
     {
         private readonly string _installDir;
@@ -37,6 +49,7 @@ namespace CapsWriterTW.App
         private CancellationTokenSource _downloadCts;
         private bool _isTransitioning;
         private bool _allowExit;
+        private bool _suppressDeviceChange;
 
         public MainWindow(bool checkUiOnly = false)
         {
@@ -69,7 +82,190 @@ namespace CapsWriterTW.App
 
             _hardware = await Task.Run(() => HardwareDetector.Detect());
             HardwareSummaryText.Text = _hardware.BuildSummaryText();
+            PopulateComputeDeviceControls();
             RefreshModelsList();
+            UpdateEngineBadge();
+        }
+
+        private void PopulateComputeDeviceControls()
+        {
+            if (_hardware == null) return;
+            _suppressDeviceChange = true;
+            try
+            {
+                ComputeDeviceCombo.Items.Clear();
+
+                var options = new List<ComputeDeviceOption>();
+                options.Add(new ComputeDeviceOption
+                {
+                    Mode = ComputeDeviceMode.Auto,
+                    Gpu = null,
+                    Label = "自動（預設，依硬體最佳化選卡）"
+                });
+                options.Add(new ComputeDeviceOption
+                {
+                    Mode = ComputeDeviceMode.Cpu,
+                    Gpu = null,
+                    Label = "僅 CPU 運算（獨顯與內顯 VRAM 皆為 0 MB，適合多開遊戲）"
+                });
+
+                foreach (var igpu in _hardware.IntegratedGpus)
+                {
+                    string mem = igpu.SharedMemGb > 0 ? string.Format("共用 {0:0.#} GB", igpu.SharedMemGb) : "共用記憶體";
+                    options.Add(new ComputeDeviceOption
+                    {
+                        Mode = ComputeDeviceMode.IGpu,
+                        Gpu = igpu,
+                        Label = string.Format("指定內顯：{0}（{1} · 獨顯 0 MB）", igpu.Name, mem)
+                    });
+                }
+
+                foreach (var dgpu in _hardware.DiscreteGpus)
+                {
+                    double vram = dgpu.DedicatedVramGb > 0 ? dgpu.DedicatedVramGb : dgpu.VramGb;
+                    string mem = vram > 0 ? string.Format("{0:0.#} GB VRAM", vram) : "獨立顯卡";
+                    options.Add(new ComputeDeviceOption
+                    {
+                        Mode = ComputeDeviceMode.DGpu,
+                        Gpu = dgpu,
+                        Label = string.Format("指定獨顯：{0}（{1}）", dgpu.Name, mem)
+                    });
+                }
+
+                foreach (var opt in options)
+                    ComputeDeviceCombo.Items.Add(opt);
+
+                // 還原已儲存選項
+                ComputeDeviceMode savedMode = ModelCatalog.ParseConfigMode(_settings != null ? _settings.ComputeDeviceMode : "auto");
+                int selectedIdx = 0;
+                for (int i = 0; i < options.Count; i++)
+                {
+                    var o = options[i];
+                    if (o.Mode != savedMode) continue;
+                    if (savedMode == ComputeDeviceMode.Auto || savedMode == ComputeDeviceMode.Cpu)
+                    {
+                        selectedIdx = i;
+                        break;
+                    }
+                    if (o.Gpu != null && _settings != null)
+                    {
+                        if (!string.IsNullOrEmpty(_settings.ComputeDeviceLuid) &&
+                            string.Equals(o.Gpu.Luid, _settings.ComputeDeviceLuid, StringComparison.OrdinalIgnoreCase))
+                        {
+                            selectedIdx = i;
+                            break;
+                        }
+                        if (!string.IsNullOrEmpty(_settings.ComputeDeviceName) &&
+                            string.Equals(o.Gpu.Name, _settings.ComputeDeviceName, StringComparison.OrdinalIgnoreCase))
+                        {
+                            selectedIdx = i;
+                            break;
+                        }
+                        selectedIdx = i;
+                    }
+                }
+                ComputeDeviceCombo.SelectedIndex = selectedIdx;
+
+                // CPU 執行緒上限選單
+                CpuThreadsCombo.Items.Clear();
+                int recThreads = _hardware.RecommendedCpuThreads;
+                CpuThreadsCombo.Items.Add(new ComboBoxItem
+                {
+                    Content = string.Format("自動（建議 {0} 執行緒，防遊戲卡頓）", recThreads),
+                    Tag = 0
+                });
+                foreach (int t in new[] { 4, 6, 8, 12 })
+                {
+                    if (t <= _hardware.CpuThreads)
+                    {
+                        CpuThreadsCombo.Items.Add(new ComboBoxItem
+                        {
+                            Content = string.Format("{0} 執行緒", t),
+                            Tag = t
+                        });
+                    }
+                }
+
+                int savedThreads = _settings != null ? _settings.ComputeCpuThreads : 0;
+                int tIdx = 0;
+                for (int i = 0; i < CpuThreadsCombo.Items.Count; i++)
+                {
+                    var ci = CpuThreadsCombo.Items[i] as ComboBoxItem;
+                    if (ci != null && ci.Tag is int && (int)ci.Tag == savedThreads)
+                    {
+                        tIdx = i;
+                        break;
+                    }
+                }
+                CpuThreadsCombo.SelectedIndex = tIdx;
+            }
+            finally
+            {
+                _suppressDeviceChange = false;
+            }
+            UpdateComputeDeviceHint();
+        }
+
+        private void ComputeDeviceCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_suppressDeviceChange) return;
+            UpdateComputeDeviceHint();
+        }
+
+        private ComputeDeviceOption GetSelectedComputeOption()
+        {
+            return ComputeDeviceCombo.SelectedItem as ComputeDeviceOption
+                ?? new ComputeDeviceOption { Mode = ComputeDeviceMode.Auto, Gpu = null, Label = "自動" };
+        }
+
+        private int GetSelectedCpuThreads()
+        {
+            var ci = CpuThreadsCombo.SelectedItem as ComboBoxItem;
+            return (ci != null && ci.Tag is int) ? (int)ci.Tag : 0;
+        }
+
+        private void UpdateComputeDeviceHint()
+        {
+            if (ComputeDeviceHintText == null) return;
+            var opt = GetSelectedComputeOption();
+            string modelType = _settings != null ? (_settings.ModelType ?? "fun_asr_nano").ToLowerInvariant() : "fun_asr_nano";
+            int recThreads = _hardware != null ? _hardware.RecommendedCpuThreads : 8;
+
+            if (opt.Mode == ComputeDeviceMode.Cpu)
+            {
+                string speedHint = modelType == "sensevoice"
+                    ? "SenseVoice-Small 在純 CPU 模式下極速流暢（約 0.2~0.4s）。"
+                    : (modelType == "fun_asr_nano"
+                        ? "Fun-ASR-Nano 在純 CPU 模式下兼顧準確率與省顯存（約 0.8~1.8s）。"
+                        : "Qwen3-ASR-1.7B 在純 CPU 模式下完全不佔用顯存，單句約 2~4.5s。");
+                ComputeDeviceHintText.Text = string.Format(
+                    "純 CPU 模式：不載入 DirectML 與 Vulkan，獨顯與內顯 VRAM 佔用皆為 0 MB；預設上限 {0} 執行緒保留核心給前景遊戲。{1}",
+                    recThreads, speedHint);
+            }
+            else if (opt.Mode == ComputeDeviceMode.IGpu && opt.Gpu != null)
+            {
+                string vendorNote = opt.Gpu.Vendor == GpuVendor.Intel
+                    ? "已自動啟用 Intel 內顯 FP32 安全補丁防止熔斷亂碼；"
+                    : (opt.Gpu.Vendor == GpuVendor.Amd ? "已自動啟用 AMD 內顯 Vulkan 相容補丁；" : "");
+                string modelNote = modelType == "qwen_asr"
+                    ? "Qwen3-ASR-1.7B 約需 3.0~3.8 GB 內顯共享記憶體，耗時較獨顯慢，若驅動不支援將自動降級回 CPU。"
+                    : (modelType == "fun_asr_nano"
+                        ? "Fun-ASR-Nano 約需 1.5~2.2 GB 共享記憶體，獨顯 VRAM 為 0 MB。"
+                        : "SenseVoice-Small 為純 ONNX 輕量模型，在內顯上佔用低且獨顯 VRAM 為 0 MB。");
+                ComputeDeviceHintText.Text = string.Format(
+                    "指定內顯（{0}）：透過 DXGI + Vulkan LUID 精準綁定，獨顯 VRAM 佔用 0 MB。{1}{2}",
+                    opt.Gpu.ShortName, vendorNote, modelNote);
+            }
+            else if (opt.Mode == ComputeDeviceMode.DGpu && opt.Gpu != null)
+            {
+                ComputeDeviceHintText.Text = string.Format(
+                    "指定獨顯（{0}）：推論速度最快（約 0.2~0.6s），會佔用獨顯 VRAM（Fun-ASR-Nano 約 2.2 GB、Qwen3-ASR 約 3.8 GB）。",
+                    opt.Gpu.ShortName);
+            }
+            else
+            {
+                ComputeDeviceHintText.Text = "自動模式：依系統硬體自動選擇最佳加速裝置，並於頂部狀態列顯示實際生效的硬體名稱。";
+            }
         }
 
         private void LoadSettingsToUi()
@@ -78,7 +274,8 @@ namespace CapsWriterTW.App
             PasteModeCheckBox.IsChecked = _settings.PasteMode;
             SaveAudioCheckBox.IsChecked = _settings.SaveAudio;
 
-            string targetTag = _settings.TraditionalConvert ? _settings.TraditionalLocale : "zh-cn";
+            string targetTag = _settings.TraditionalConvert ? _settings.TraditionalLocale : "zh-tw";
+            if (!_settings.TraditionalConvert) targetTag = "zh-cn";
             foreach (ComboBoxItem item in OutputLocaleCombo.Items)
             {
                 if (string.Equals(item.Tag as string, targetTag, StringComparison.OrdinalIgnoreCase))
@@ -90,15 +287,98 @@ namespace CapsWriterTW.App
             if (OutputLocaleCombo.SelectedIndex < 0)
                 OutputLocaleCombo.SelectedIndex = 0;
 
-            string accelText = _settings.LlmUseGpu
-                ? (_settings.OnnxProvider == "DML" ? "DirectML + Vulkan GPU" : "Vulkan GPU")
-                : (_settings.OnnxProvider == "DML" ? "DirectML GPU" : "CPU 模式");
-            EngineBadgeText.Text = string.Format("{0} · {1}", _settings.ModelType, accelText);
+            UpdateEngineBadge();
+        }
+
+        private void UpdateEngineBadge()
+        {
+            if (_settings == null) return;
+            bool srvRunning = ProcessController.IsServerRunning(_installDir);
+            RuntimeDeviceSnapshot rt = srvRunning ? ConfigManager.ReadRuntimeDeviceStatus(_installDir) : null;
+
+            if (rt != null && !string.IsNullOrEmpty(rt.ShortDeviceLabel))
+            {
+                string modelName = !string.IsNullOrEmpty(rt.ModelType) ? rt.ModelType : _settings.ModelType;
+                if (rt.FallbackOccurred)
+                {
+                    EngineBadgeText.Text = string.Format("{0} · {1}（已降級）", modelName, rt.ShortDeviceLabel);
+                    SetBadgeTheme(Color.FromRgb(254, 243, 199), Color.FromRgb(252, 211, 77), Color.FromRgb(146, 64, 14));
+                    EngineBadgeBorder.ToolTip = string.IsNullOrEmpty(rt.FallbackReason)
+                        ? "已安全降級執行"
+                        : ("降級原因：" + rt.FallbackReason);
+                }
+                else if (string.Equals(rt.DeviceKind, "CPU", StringComparison.OrdinalIgnoreCase))
+                {
+                    EngineBadgeText.Text = string.Format("{0} · CPU", modelName);
+                    SetBadgeTheme(Color.FromRgb(241, 245, 249), Color.FromRgb(203, 213, 225), Color.FromRgb(51, 65, 85));
+                    EngineBadgeBorder.ToolTip = string.Format("純 CPU 模式（{0} 執行緒 · 獨顯/內顯 0 MB VRAM）", rt.CpuThreads);
+                }
+                else if (string.Equals(rt.DeviceKind, "iGPU", StringComparison.OrdinalIgnoreCase))
+                {
+                    EngineBadgeText.Text = string.Format("{0} · {1}", modelName, rt.ShortDeviceLabel);
+                    SetBadgeTheme(Color.FromRgb(236, 254, 255), Color.FromRgb(165, 243, 252), Color.FromRgb(14, 116, 144));
+                    EngineBadgeBorder.ToolTip = string.Format("內顯模式：ONNX={0}(id={1}), LLM={2}(vk={3}) · 獨顯 0 MB VRAM",
+                        rt.OnnxBackend, rt.OnnxDeviceId, rt.LlmBackend, rt.LlmVkIndex);
+                }
+                else
+                {
+                    EngineBadgeText.Text = string.Format("{0} · {1}", modelName, rt.ShortDeviceLabel);
+                    SetBadgeTheme(Color.FromRgb(239, 246, 255), Color.FromRgb(191, 219, 254), Color.FromRgb(29, 78, 216));
+                    EngineBadgeBorder.ToolTip = string.Format("獨顯模式：ONNX={0}(id={1}), LLM={2}(vk={3})",
+                        rt.OnnxBackend, rt.OnnxDeviceId, rt.LlmBackend, rt.LlmVkIndex);
+                }
+                return;
+            }
+
+            // 服務未啟動或尚在載入中：顯示設定檔預計目標
+            string preview = BuildConfiguredDevicePreview();
+            EngineBadgeText.Text = string.Format("{0} · {1}", _settings.ModelType, preview);
+            SetBadgeTheme(Color.FromRgb(239, 246, 255), Color.FromRgb(191, 219, 254), Color.FromRgb(29, 78, 216));
+            EngineBadgeBorder.ToolTip = "啟動語音服務後將顯示實際生效硬體與後端狀態";
+        }
+
+        private string BuildConfiguredDevicePreview()
+        {
+            if (_settings == null) return "Auto";
+            ComputeDeviceMode mode = ModelCatalog.ParseConfigMode(_settings.ComputeDeviceMode);
+            if (mode == ComputeDeviceMode.Cpu)
+                return "CPU";
+            if (mode == ComputeDeviceMode.IGpu)
+            {
+                string shortName = !string.IsNullOrEmpty(_settings.ComputeDeviceName)
+                    ? HardwareDetector.FormatShortGpuName(_settings.ComputeDeviceName)
+                    : (_hardware != null && _hardware.IntegratedGpus.Count > 0 ? _hardware.IntegratedGpus[0].ShortName : "iGPU");
+                return string.Format("{0} (iGPU)", shortName);
+            }
+            if (mode == ComputeDeviceMode.DGpu)
+            {
+                string shortName = !string.IsNullOrEmpty(_settings.ComputeDeviceName)
+                    ? HardwareDetector.FormatShortGpuName(_settings.ComputeDeviceName)
+                    : (_hardware != null && _hardware.DiscreteGpus.Count > 0 ? _hardware.DiscreteGpus[0].ShortName : "dGPU");
+                return string.Format("{0} (dGPU)", shortName);
+            }
+            if (_hardware != null && _hardware.BestGpu != null)
+            {
+                string kind = _hardware.BestGpu.IsDiscrete ? "dGPU" : "iGPU";
+                return string.Format("{0} ({1})", _hardware.BestGpu.ShortName, kind);
+            }
+            return _settings.LlmUseGpu ? "GPU" : "CPU";
+        }
+
+        private void SetBadgeTheme(Color bg, Color border, Color fg)
+        {
+            if (EngineBadgeBorder != null)
+            {
+                EngineBadgeBorder.Background = new SolidColorBrush(bg);
+                EngineBadgeBorder.BorderBrush = new SolidColorBrush(border);
+            }
+            EngineBadgeText.Foreground = new SolidColorBrush(fg);
         }
 
         private void PollTimer_Tick(object sender, EventArgs e)
         {
             RefreshRunningStatus();
+            UpdateEngineBadge();
             var records = ProcessController.ReadRecentRecognitions(_installDir, 20);
             HistoryListBox.ItemsSource = records;
         }
@@ -160,9 +440,15 @@ namespace CapsWriterTW.App
                 if (_serviceCts != null) _serviceCts.Cancel();
                 ProcessController.StopServices(_installDir);
                 RefreshRunningStatus();
+                UpdateEngineBadge();
                 return;
             }
 
+            await StartOrRestartServicesAsync(isRestart: false);
+        }
+
+        private async Task StartOrRestartServicesAsync(bool isRestart)
+        {
             if (!File.Exists(Path.Combine(_installDir, "start_server.exe")))
             {
                 MessageBox.Show("目前資料夾缺少 start_server.exe，請透過安裝程式完成部署後再啟動。", "無法啟動", MessageBoxButton.OK, MessageBoxImage.Warning);
@@ -171,32 +457,131 @@ namespace CapsWriterTW.App
 
             _isTransitioning = true;
             ToggleServiceBtn.IsEnabled = false;
+            ApplyComputeDeviceBtn.IsEnabled = false;
             StatusDot.Fill = new SolidColorBrush(Color.FromRgb(245, 158, 11));
-            StatusTitleText.Text = "正在啟動服務...";
+            StatusTitleText.Text = isRestart ? "正在熱切換運算裝置..." : "正在啟動服務...";
             _serviceCts = new CancellationTokenSource();
 
             try
             {
                 _settings = ConfigManager.ReadSettings(_installDir);
                 bool hide = HideConsoleCheckBox.IsChecked == true;
-                await ProcessController.StartServicesAsync(
-                    _installDir,
-                    _settings.Port,
-                    hide,
-                    msg => Dispatcher.Invoke(() => StatusSubText.Text = msg),
-                    _serviceCts.Token);
+                if (isRestart)
+                {
+                    await ProcessController.RestartServicesAsync(
+                        _installDir,
+                        _settings.Port,
+                        hide,
+                        msg => Dispatcher.Invoke(() => StatusSubText.Text = msg),
+                        _serviceCts.Token);
+                }
+                else
+                {
+                    await ProcessController.StartServicesAsync(
+                        _installDir,
+                        _settings.Port,
+                        hide,
+                        msg => Dispatcher.Invoke(() => StatusSubText.Text = msg),
+                        _serviceCts.Token);
+                }
             }
             catch (OperationCanceledException) { }
             catch (Exception ex)
             {
                 ProcessController.StopServices(_installDir);
-                MessageBox.Show("啟動失敗：\n" + ex.Message, "啟動失敗", MessageBoxButton.OK, MessageBoxImage.Error);
+                var mode = ModelCatalog.ParseConfigMode(_settings != null ? _settings.ComputeDeviceMode : "auto");
+                if (mode == ComputeDeviceMode.IGpu || mode == ComputeDeviceMode.DGpu)
+                {
+                    var ans = MessageBox.Show(
+                        "啟動失敗：\n" + ex.Message + "\n\n是否改用「僅 CPU 運算模式」重新啟動以確保服務正常？",
+                        "啟動失敗",
+                        MessageBoxButton.YesNo,
+                        MessageBoxImage.Warning);
+                    if (ans == MessageBoxResult.Yes)
+                    {
+                        SwitchToCpuAndSave();
+                        _isTransitioning = false;
+                        ToggleServiceBtn.IsEnabled = true;
+                        ApplyComputeDeviceBtn.IsEnabled = true;
+                        await StartOrRestartServicesAsync(isRestart: false);
+                        return;
+                    }
+                }
+                else
+                {
+                    MessageBox.Show("啟動失敗：\n" + ex.Message, "啟動失敗", MessageBoxButton.OK, MessageBoxImage.Error);
+                }
             }
             finally
             {
                 _isTransitioning = false;
                 ToggleServiceBtn.IsEnabled = true;
+                ApplyComputeDeviceBtn.IsEnabled = true;
                 RefreshRunningStatus();
+                UpdateEngineBadge();
+            }
+        }
+
+        private void SwitchToCpuAndSave()
+        {
+            _settings = ConfigManager.ReadSettings(_installDir);
+            ConfigManager.UpdateRuntimePreferences(
+                _installDir,
+                _settings.ModelType,
+                "CPU",
+                false,
+                _settings.TraditionalConvert,
+                _settings.TraditionalLocale,
+                _settings.PasteMode,
+                _settings.SaveAudio,
+                computeDeviceMode: "cpu",
+                computeDeviceName: "",
+                computeDeviceVendorId: 0,
+                computeDevicePciId: 0,
+                computeDeviceLuid: "",
+                computeCpuThreads: _settings.ComputeCpuThreads,
+                vulkanForceFp32: false);
+            LoadSettingsToUi();
+            PopulateComputeDeviceControls();
+        }
+
+        private async void ApplyComputeDeviceBtn_Click(object sender, RoutedEventArgs e)
+        {
+            if (_hardware == null || _isTransitioning) return;
+
+            var opt = GetSelectedComputeOption();
+            int cpuThreads = GetSelectedCpuThreads();
+            _settings = ConfigManager.ReadSettings(_installDir);
+
+            string currentModelId = FindModelIdByConfigType(_settings.ModelType);
+            var rec = ModelCatalog.ApplyOverride(_hardware, currentModelId, opt.Mode, opt.Gpu, cpuThreads);
+
+            ConfigManager.UpdateRuntimePreferences(
+                _installDir,
+                _settings.ModelType,
+                rec.OnnxProvider,
+                rec.LlmUseGpu,
+                _settings.TraditionalConvert,
+                _settings.TraditionalLocale,
+                _settings.PasteMode,
+                _settings.SaveAudio,
+                computeDeviceMode: ModelCatalog.ToConfigModeString(opt.Mode),
+                computeDeviceName: rec.TargetGpu != null ? rec.TargetGpu.Name : "",
+                computeDeviceVendorId: rec.TargetGpu != null ? rec.TargetGpu.VendorId : 0u,
+                computeDevicePciId: rec.TargetGpu != null ? rec.TargetGpu.PciDeviceId : 0u,
+                computeDeviceLuid: rec.TargetGpu != null ? (rec.TargetGpu.Luid ?? "") : "",
+                computeCpuThreads: cpuThreads,
+                vulkanForceFp32: rec.DisableVkF16);
+
+            LoadSettingsToUi();
+
+            if (ProcessController.IsServerRunning(_installDir))
+            {
+                await StartOrRestartServicesAsync(isRestart: true);
+            }
+            else
+            {
+                MessageBox.Show("運算裝置設定已儲存，下次啟動語音服務時即會生效。", "儲存完成", MessageBoxButton.OK, MessageBoxImage.Information);
             }
         }
 
@@ -247,6 +632,13 @@ namespace CapsWriterTW.App
             {
                 MessageBox.Show("設定已儲存，下次啟動時即會生效。", "套用完成", MessageBoxButton.OK, MessageBoxImage.Information);
             }
+        }
+
+        private static string FindModelIdByConfigType(string configModelType)
+        {
+            var m = ModelCatalog.Models.FirstOrDefault(x =>
+                string.Equals(x.ConfigModelType, configModelType, StringComparison.OrdinalIgnoreCase));
+            return m != null ? m.Id : ModelCatalog.Models[0].Id;
         }
 
         private void RefreshModelsList()
@@ -312,7 +704,11 @@ namespace CapsWriterTW.App
                 }
             }
 
-            var rec = ModelCatalog.ApplyOverride(_hardware, modelId, AccelOverrideMode.Auto);
+            // 保留使用者已選定的運算裝置，不重置回 Auto
+            var opt = GetSelectedComputeOption();
+            int cpuThreads = GetSelectedCpuThreads();
+            var rec = ModelCatalog.ApplyOverride(_hardware, modelId, opt.Mode, opt.Gpu, cpuThreads);
+
             _settings = ConfigManager.ReadSettings(_installDir);
             ConfigManager.UpdateRuntimePreferences(
                 _installDir,
@@ -322,17 +718,25 @@ namespace CapsWriterTW.App
                 _settings.TraditionalConvert,
                 _settings.TraditionalLocale,
                 _settings.PasteMode,
-                _settings.SaveAudio);
+                _settings.SaveAudio,
+                computeDeviceMode: ModelCatalog.ToConfigModeString(opt.Mode),
+                computeDeviceName: rec.TargetGpu != null ? rec.TargetGpu.Name : "",
+                computeDeviceVendorId: rec.TargetGpu != null ? rec.TargetGpu.VendorId : 0u,
+                computeDevicePciId: rec.TargetGpu != null ? rec.TargetGpu.PciDeviceId : 0u,
+                computeDeviceLuid: rec.TargetGpu != null ? (rec.TargetGpu.Luid ?? "") : "",
+                computeCpuThreads: cpuThreads,
+                vulkanForceFp32: rec.DisableVkF16);
+
             LoadSettingsToUi();
             RefreshModelsList();
+            UpdateComputeDeviceHint();
 
             if (ProcessController.IsServerRunning(_installDir))
             {
-                var ans = MessageBox.Show("模型已切換，需要重新啟動背景語音服務才會生效。要立即重啟嗎？", "模型已切換", MessageBoxButton.YesNo, MessageBoxImage.Question);
+                var ans = MessageBox.Show("模型已切換，需要重新啟動背景語音服務才會生效。要立即平滑重啟嗎？", "模型已切換", MessageBoxButton.YesNo, MessageBoxImage.Question);
                 if (ans == MessageBoxResult.Yes)
                 {
-                    ProcessController.StopServices(_installDir);
-                    ToggleServiceBtn_Click(this, new RoutedEventArgs());
+                    await StartOrRestartServicesAsync(isRestart: true);
                 }
             }
         }

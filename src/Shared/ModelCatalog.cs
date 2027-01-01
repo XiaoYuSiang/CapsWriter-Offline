@@ -5,11 +5,12 @@ using System.Linq;
 
 namespace CapsWriterTW.Shared
 {
-    public enum AccelOverrideMode
+    public enum ComputeDeviceMode
     {
         Auto,
-        ForceGpu,
-        ForceCpu
+        Cpu,
+        IGpu,
+        DGpu
     }
 
     public sealed class ModelDefinition
@@ -48,6 +49,9 @@ namespace CapsWriterTW.Shared
         public bool LlmUseGpu { get; set; }
         public bool DisableVkCoopmat { get; set; }
         public bool DisableVkF16 { get; set; }
+        public ComputeDeviceMode DeviceMode { get; set; }
+        public GpuInfo TargetGpu { get; set; }
+        public int CpuThreads { get; set; }
         public string SummaryBadge { get; set; }
         public string Reason { get; set; }
     }
@@ -115,22 +119,48 @@ namespace CapsWriterTW.Shared
             return Models.FirstOrDefault(m => string.Equals(m.Id, id, StringComparison.OrdinalIgnoreCase)) ?? Models[0];
         }
 
+        public static string ToConfigModeString(ComputeDeviceMode mode)
+        {
+            switch (mode)
+            {
+                case ComputeDeviceMode.Cpu: return "cpu";
+                case ComputeDeviceMode.IGpu: return "igpu";
+                case ComputeDeviceMode.DGpu: return "dgpu";
+                default: return "auto";
+            }
+        }
+
+        public static ComputeDeviceMode ParseConfigMode(string mode)
+        {
+            switch ((mode ?? "").Trim().ToLowerInvariant())
+            {
+                case "cpu": return ComputeDeviceMode.Cpu;
+                case "igpu": return ComputeDeviceMode.IGpu;
+                case "dgpu": return ComputeDeviceMode.DGpu;
+                default: return ComputeDeviceMode.Auto;
+            }
+        }
+
         public static RecommendationResult Recommend(HardwareProfile hw)
         {
             var best = hw.BestGpu;
 
-            if (best != null && best.IsDiscrete && best.VramGb >= 3.5)
+            if (best != null && best.IsDiscrete && (best.DedicatedVramGb >= 3.5 || best.VramGb >= 3.5))
             {
                 bool isNvidia = best.Vendor == GpuVendor.Nvidia;
                 string onnx = isNvidia ? "DML" : "CPU";
-                string badge = isNvidia ? "DirectML + Vulkan GPU 加速" : "Vulkan GPU 加速";
+                string badge = string.Format("{0} (dGPU)", best.ShortName);
+                double vram = best.DedicatedVramGb > 0 ? best.DedicatedVramGb : best.VramGb;
                 return new RecommendationResult
                 {
                     Model = GetById("qwen3_q5"),
                     OnnxProvider = onnx,
                     LlmUseGpu = hw.HasVulkan,
+                    DeviceMode = ComputeDeviceMode.Auto,
+                    TargetGpu = best,
+                    CpuThreads = 0,
                     SummaryBadge = badge,
-                    Reason = string.Format("偵測到獨立顯示卡 {0}（{1:0.#} GB VRAM），推薦使用最高準確率的 Qwen3-ASR-1.7B (q5_k) 與 {2}。", best.Name, best.VramGb, badge)
+                    Reason = string.Format("偵測到獨立顯示卡 {0}（{1:0.#} GB VRAM），推薦使用最高準確率的 Qwen3-ASR-1.7B (q5_k) 與 {2}。", best.Name, vram, badge)
                 };
             }
 
@@ -145,8 +175,11 @@ namespace CapsWriterTW.Shared
                     LlmUseGpu = hw.HasVulkan,
                     DisableVkCoopmat = isAmd,
                     DisableVkF16 = isIntel,
-                    SummaryBadge = "AI PC 整合顯示卡 Vulkan 協同加速",
-                    Reason = string.Format("偵測到 AI PC NPU（{0}）與 {1:0.#} GB 記憶體；CapsWriter 引擎目前主要透過 DirectML／Vulkan 呼叫 GPU 協同加速，推薦兼顧準確率與速度的 Qwen3-ASR-1.7B (q4_k)。", hw.Npus[0].Name, hw.TotalRamGb)
+                    DeviceMode = ComputeDeviceMode.Auto,
+                    TargetGpu = best,
+                    CpuThreads = 0,
+                    SummaryBadge = string.Format("{0} (iGPU)", best.ShortName),
+                    Reason = string.Format("偵測到 AI PC NPU（{0}）與 {1:0.#} GB 記憶體；推薦兼顧準確率與速度的 Qwen3-ASR-1.7B (q4_k)。", hw.Npus[0].Name, hw.TotalRamGb)
                 };
             }
 
@@ -157,12 +190,15 @@ namespace CapsWriterTW.Shared
                 return new RecommendationResult
                 {
                     Model = GetById("fun_asr_nano"),
-                    OnnxProvider = "CPU",
+                    OnnxProvider = "DML",
                     LlmUseGpu = true,
                     DisableVkCoopmat = isAmd,
                     DisableVkF16 = isIntel,
-                    SummaryBadge = "內顯 Vulkan 加速",
-                    Reason = string.Format("偵測到整合式顯示卡（{0}）與 {1:0.#} GB 記憶體，推薦均衡流暢的 Fun-ASR-Nano 與 Vulkan 加速。", best.Name, hw.TotalRamGb)
+                    DeviceMode = ComputeDeviceMode.Auto,
+                    TargetGpu = best,
+                    CpuThreads = 0,
+                    SummaryBadge = string.Format("{0} (iGPU)", best.ShortName),
+                    Reason = string.Format("偵測到整合式顯示卡（{0}）與 {1:0.#} GB 記憶體，推薦均衡流暢的 Fun-ASR-Nano。", best.Name, hw.TotalRamGb)
                 };
             }
 
@@ -171,30 +207,74 @@ namespace CapsWriterTW.Shared
                 Model = GetById("sensevoice"),
                 OnnxProvider = "CPU",
                 LlmUseGpu = false,
-                SummaryBadge = "純 CPU 高相容模式",
+                DeviceMode = ComputeDeviceMode.Auto,
+                TargetGpu = null,
+                CpuThreads = 0,
+                SummaryBadge = "CPU",
                 Reason = "未偵測到足夠顯存的獨立顯示卡或記憶體較精簡，推薦純 CPU 也極度流暢的 SenseVoice-Small 模型。"
             };
         }
 
-        public static RecommendationResult ApplyOverride(HardwareProfile hw, string modelId, AccelOverrideMode accelMode)
+        public static RecommendationResult ApplyOverride(
+            HardwareProfile hw,
+            string modelId,
+            ComputeDeviceMode deviceMode,
+            GpuInfo targetGpu = null,
+            int cpuThreads = 0)
         {
             var rec = Recommend(hw);
             if (!string.IsNullOrEmpty(modelId))
                 rec.Model = GetById(modelId);
 
-            if (accelMode == AccelOverrideMode.ForceCpu)
+            rec.DeviceMode = deviceMode;
+            rec.CpuThreads = cpuThreads;
+
+            if (deviceMode == ComputeDeviceMode.Cpu)
             {
+                rec.TargetGpu = null;
                 rec.OnnxProvider = "CPU";
                 rec.LlmUseGpu = false;
                 rec.DisableVkCoopmat = false;
                 rec.DisableVkF16 = false;
-                rec.SummaryBadge = "純 CPU 模式（手動）";
+                rec.SummaryBadge = "CPU（0 MB 顯存）";
             }
-            else if (accelMode == AccelOverrideMode.ForceGpu)
+            else if (deviceMode == ComputeDeviceMode.IGpu)
             {
-                rec.OnnxProvider = "DML";
-                rec.LlmUseGpu = true;
-                rec.SummaryBadge = "DirectML + Vulkan GPU 加速（手動）";
+                var igpu = targetGpu ?? hw.IntegratedGpus.FirstOrDefault();
+                rec.TargetGpu = igpu;
+                if (igpu != null)
+                {
+                    rec.OnnxProvider = igpu.DxgiIndex >= 0 ? "DML" : "CPU";
+                    rec.LlmUseGpu = hw.HasVulkan && igpu.VulkanIndex >= 0;
+                    rec.DisableVkF16 = igpu.Vendor == GpuVendor.Intel;
+                    rec.DisableVkCoopmat = igpu.Vendor == GpuVendor.Amd;
+                    rec.SummaryBadge = string.Format("{0} (iGPU)", igpu.ShortName);
+                }
+                else
+                {
+                    rec.OnnxProvider = "CPU";
+                    rec.LlmUseGpu = false;
+                    rec.SummaryBadge = "CPU（未偵測到內顯）";
+                }
+            }
+            else if (deviceMode == ComputeDeviceMode.DGpu)
+            {
+                var dgpu = targetGpu ?? hw.DiscreteGpus.FirstOrDefault();
+                rec.TargetGpu = dgpu;
+                if (dgpu != null)
+                {
+                    rec.OnnxProvider = dgpu.DxgiIndex >= 0 ? "DML" : "CPU";
+                    rec.LlmUseGpu = hw.HasVulkan && dgpu.VulkanIndex >= 0;
+                    rec.DisableVkF16 = false;
+                    rec.DisableVkCoopmat = false;
+                    rec.SummaryBadge = string.Format("{0} (dGPU)", dgpu.ShortName);
+                }
+                else
+                {
+                    rec.OnnxProvider = "CPU";
+                    rec.LlmUseGpu = false;
+                    rec.SummaryBadge = "CPU（未偵測到獨顯）";
+                }
             }
 
             return rec;

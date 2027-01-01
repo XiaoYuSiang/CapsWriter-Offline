@@ -13,6 +13,14 @@ namespace CapsWriterTW.Setup
 {
     public partial class SetupWindow : Window
     {
+        private sealed class SetupDeviceOption
+        {
+            public ComputeDeviceMode Mode;
+            public GpuInfo Gpu;
+            public string Label;
+            public override string ToString() { return Label; }
+        }
+
         private HardwareProfile _hardware;
         private RecommendationResult _recommendation;
         private CancellationTokenSource _cts;
@@ -31,6 +39,7 @@ namespace CapsWriterTW.Setup
                     Tag = m.Id
                 });
             }
+            AccelCombo.Items.Add(new SetupDeviceOption { Mode = ComputeDeviceMode.Auto, Label = "自動推薦（偵測中）" });
             AccelCombo.SelectedIndex = 0;
 
             string defaultDir = Path.Combine(
@@ -49,6 +58,15 @@ namespace CapsWriterTW.Setup
             HwSummaryText.Text = _hardware.BuildSummaryText();
             RecReasonText.Text = _recommendation.Reason;
             RecBadgeText.Text = "推薦：" + _recommendation.SummaryBadge;
+
+            AccelCombo.Items.Clear();
+            AccelCombo.Items.Add(new SetupDeviceOption { Mode = ComputeDeviceMode.Auto, Label = "自動推薦（預設）" });
+            AccelCombo.Items.Add(new SetupDeviceOption { Mode = ComputeDeviceMode.Cpu, Label = "僅 CPU 運算（0 MB 顯存）" });
+            foreach (var igpu in _hardware.IntegratedGpus)
+                AccelCombo.Items.Add(new SetupDeviceOption { Mode = ComputeDeviceMode.IGpu, Gpu = igpu, Label = "內顯：" + igpu.ShortName });
+            foreach (var dgpu in _hardware.DiscreteGpus)
+                AccelCombo.Items.Add(new SetupDeviceOption { Mode = ComputeDeviceMode.DGpu, Gpu = dgpu, Label = "獨顯：" + dgpu.ShortName });
+            AccelCombo.SelectedIndex = 0;
 
             for (int i = 0; i < ModelCombo.Items.Count; i++)
             {
@@ -77,13 +95,11 @@ namespace CapsWriterTW.Setup
             var mItem = ModelCombo.SelectedItem as ComboBoxItem;
             string modelId = mItem != null ? mItem.Tag as string : null;
 
-            var aItem = AccelCombo.SelectedItem as ComboBoxItem;
-            string accelTag = aItem != null ? aItem.Tag as string : "Auto";
-            AccelOverrideMode mode = AccelOverrideMode.Auto;
-            if (accelTag == "ForceGpu") mode = AccelOverrideMode.ForceGpu;
-            else if (accelTag == "ForceCpu") mode = AccelOverrideMode.ForceCpu;
+            var devOpt = AccelCombo.SelectedItem as SetupDeviceOption;
+            ComputeDeviceMode mode = devOpt != null ? devOpt.Mode : ComputeDeviceMode.Auto;
+            GpuInfo targetGpu = devOpt != null ? devOpt.Gpu : null;
 
-            return ModelCatalog.ApplyOverride(_hardware, modelId, mode);
+            return ModelCatalog.ApplyOverride(_hardware, modelId, mode, targetGpu, 0);
         }
 
         private void InstallPathTextBox_TextChanged(object sender, TextChangedEventArgs e)

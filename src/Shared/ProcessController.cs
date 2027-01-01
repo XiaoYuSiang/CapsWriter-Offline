@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Management;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -31,7 +32,7 @@ namespace CapsWriterTW.Shared
 
         public static async Task StartServicesAsync(string installDir, int port, bool hideConsole, Action<string> onStatus, CancellationToken ct)
         {
-            StopServices(installDir);
+            await StopServicesAndWaitAsync(installDir, port, ct);
 
             string serverExe = Path.Combine(installDir, "start_server.exe");
             string clientExe = Path.Combine(installDir, "start_client.exe");
@@ -61,7 +62,7 @@ namespace CapsWriterTW.Shared
 
             var sw = Stopwatch.StartNew();
             bool listeningNotified = false;
-            while (sw.Elapsed.TotalSeconds < 60)
+            while (sw.Elapsed.TotalSeconds < 90)
             {
                 ct.ThrowIfCancellationRequested();
 
@@ -91,6 +92,35 @@ namespace CapsWriterTW.Shared
             throw new TimeoutException("服務端已就緒，但等待客戶端建立連線逾時，請檢查 logs\\client_latest.log。");
         }
 
+        public static async Task RestartServicesAsync(string installDir, int port, bool hideConsole, Action<string> onStatus, CancellationToken ct)
+        {
+            if (onStatus != null) onStatus("正在停止舊服務並徹底釋放顯存...");
+            await StopServicesAndWaitAsync(installDir, port, ct);
+            await StartServicesAsync(installDir, port, hideConsole, onStatus, ct);
+        }
+
+        public static async Task StopServicesAndWaitAsync(string installDir, int port, CancellationToken ct)
+        {
+            StopServices(installDir);
+
+            var sw = Stopwatch.StartNew();
+            while (sw.Elapsed.TotalSeconds < 8)
+            {
+                ct.ThrowIfCancellationRequested();
+                bool anyRunning = IsServerRunning(installDir) || IsClientRunning(installDir);
+                bool portBusy = port > 0 && PortHelper.IsPortListening("127.0.0.1", port);
+                if (!anyRunning && !portBusy)
+                    break;
+                if (anyRunning && sw.Elapsed.TotalSeconds > 2)
+                    StopServices(installDir);
+                await Task.Delay(200, ct);
+            }
+
+            // 預留短暫 WDDM 驅動回收 VRAM 時間
+            await Task.Delay(400, ct);
+            DeleteStaleRuntimeDeviceFile(installDir);
+        }
+
         public static async Task StartClientAndWaitReadyAsync(string installDir, int port, bool hideConsole, CancellationToken ct)
         {
             StartClientOnly(installDir, hideConsole);
@@ -108,7 +138,7 @@ namespace CapsWriterTW.Shared
 
         public static void StartClientOnly(string installDir, bool hideConsole)
         {
-            StopMatchingProcesses(installDir, "start_client.exe");
+            StopMatchingProcessTrees(installDir, "start_client.exe");
             string clientExe = Path.Combine(installDir, "start_client.exe");
             if (!File.Exists(clientExe)) return;
 
@@ -124,8 +154,20 @@ namespace CapsWriterTW.Shared
 
         public static void StopServices(string installDir)
         {
-            StopMatchingProcesses(installDir, "start_client.exe");
-            StopMatchingProcesses(installDir, "start_server.exe");
+            StopMatchingProcessTrees(installDir, "start_client.exe");
+            StopMatchingProcessTrees(installDir, "start_server.exe");
+            DeleteStaleRuntimeDeviceFile(installDir);
+        }
+
+        private static void DeleteStaleRuntimeDeviceFile(string installDir)
+        {
+            try
+            {
+                string path = Path.Combine(installDir, "logs", "runtime_device.json");
+                if (File.Exists(path))
+                    File.Delete(path);
+            }
+            catch { }
         }
 
         private static List<int> GetMatchingProcessIds(string installDir, string exeName)
@@ -151,16 +193,64 @@ namespace CapsWriterTW.Shared
             return ids;
         }
 
-        private static void StopMatchingProcesses(string installDir, string exeName)
+        private static void StopMatchingProcessTrees(string installDir, string exeName)
         {
-            foreach (int pid in GetMatchingProcessIds(installDir, exeName))
+            var rootIds = GetMatchingProcessIds(installDir, exeName);
+            if (rootIds.Count == 0) return;
+
+            // 透過 WMI 建立父子行程對照表，確保先終止 multiprocessing Worker 子行程再終止父行程
+            var parentToChildren = new Dictionary<int, List<int>>();
+            try
+            {
+                using (var searcher = new ManagementObjectSearcher("SELECT ProcessId, ParentProcessId FROM Win32_Process"))
+                {
+                    foreach (ManagementObject obj in searcher.Get())
+                    {
+                        if (obj["ProcessId"] == null || obj["ParentProcessId"] == null) continue;
+                        int pid = Convert.ToInt32(obj["ProcessId"]);
+                        int ppid = Convert.ToInt32(obj["ParentProcessId"]);
+                        List<int> children;
+                        if (!parentToChildren.TryGetValue(ppid, out children))
+                        {
+                            children = new List<int>();
+                            parentToChildren[ppid] = children;
+                        }
+                        children.Add(pid);
+                    }
+                }
+            }
+            catch { }
+
+            // 深度優先收集子孫行程（子在前、父在後）
+            var orderedToKill = new List<int>();
+            var visited = new HashSet<int>();
+            Action<int> dfs = null;
+            dfs = pid =>
+            {
+                if (!visited.Add(pid)) return;
+                List<int> children;
+                if (parentToChildren.TryGetValue(pid, out children))
+                {
+                    foreach (int c in children)
+                        dfs(c);
+                }
+                orderedToKill.Add(pid);
+            };
+
+            foreach (int rid in rootIds)
+                dfs(rid);
+
+            foreach (int pid in orderedToKill)
             {
                 try
                 {
                     using (var p = Process.GetProcessById(pid))
                     {
-                        p.Kill();
-                        p.WaitForExit(2000);
+                        if (!p.HasExited)
+                        {
+                            p.Kill();
+                            p.WaitForExit(2000);
+                        }
                     }
                 }
                 catch { }

@@ -46,10 +46,35 @@ class ModelLoader:
         logger.info(f"Loader 开始初始化语音系统 (引擎: {model_type})")
 
         try:
+            # 1.5 解析運算裝置與精準對齊 DXGI / Vulkan 索引（必須在任何引擎 import llama 之前執行）
+            from pathlib import Path
+            from ..engines import device_resolver
+            args_obj = EngineFactory.get_args_object(model_type)
+            compute_plan = device_resolver.resolve_compute_plan(Config, model_type, args_obj)
+            device_resolver.apply_process_env(compute_plan, logger=logger)
+
             # 2. 通过工厂实例化 ASR 核心引擎
-            self.recognizer = EngineFactory.create_asr_engine(model_type)
+            self.recognizer = EngineFactory.create_asr_engine(model_type, compute_plan=compute_plan)
             caps = self.recognizer.capabilities
             logger.info(f"引擎加载成功，能力清单: {[c.name for c in caps]}")
+
+            # 2.5 彙整實際生效後端與降級狀態，寫入 logs/runtime_device.json 供前台狀態徽章顯示
+            actual_onnx, actual_llm, fb_reasons = self._collect_runtime_backend(model_type, compute_plan)
+            base_dir = Path(__file__).resolve().parents[3]
+            device_resolver.write_runtime_device_status(
+                base_dir=base_dir,
+                model_type=model_type,
+                plan=compute_plan,
+                actual_onnx_backend=actual_onnx,
+                actual_llm_backend=actual_llm,
+                fallback_occurred=bool(fb_reasons),
+                fallback_reason="; ".join(fb_reasons),
+            )
+            logger.info(
+                f"[ComputeDevice] 實際生效裝置: model={model_type}, ONNX={actual_onnx}, "
+                f"LLM={actual_llm}, 標籤={compute_plan.short_device_label}, "
+                f"降級={bool(fb_reasons or compute_plan.fallback_occurred)}"
+            )
 
             # 3. 智能补丁：如果引擎不自带标点能力，则挂载标点模型
             if EngineCapabilities.PUNC not in caps:
@@ -70,6 +95,25 @@ class ModelLoader:
         except Exception as e:
             logger.error(f"Loader 加载失败: {str(e)}", exc_info=True)
             raise e
+
+    def _collect_runtime_backend(self, model_type: str, plan):
+        """從已初始化引擎擷取實際生效的 ONNX / LLM 後端與降級訊息。"""
+        actual_onnx = plan.onnx_provider
+        actual_llm = "Vulkan" if plan.llm_use_gpu else ("None" if model_type in ("sensevoice", "paraformer") else "CPU")
+        reasons = []
+        target = None
+        if hasattr(self.recognizer, "models"):
+            target = self.recognizer.models
+        elif hasattr(self.recognizer, "engine"):
+            target = self.recognizer.engine
+        if target is not None:
+            actual_onnx = getattr(target, "effective_onnx_backend", actual_onnx)
+            actual_llm = getattr(target, "effective_llm_backend", actual_llm)
+            reasons.extend(getattr(target, "fallback_reasons", []) or [])
+        if model_type == "paraformer":
+            actual_onnx = "CPU"
+            actual_llm = "None"
+        return actual_onnx, actual_llm, reasons
 
     def _load_punc_model(self):
         """加载标点补足模型插件"""
